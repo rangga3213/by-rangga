@@ -1,82 +1,71 @@
 package com.byrangga.launcher;
-
 import android.app.Activity;
-import android.content.Intent;
+import android.content.*;
 import android.content.pm.*;
 import android.graphics.*;
-import android.graphics.drawable.Drawable;
-import android.hardware.camera2.CameraManager;
-import android.net.Uri;
-import android.os.Bundle;
-import android.provider.Settings;
+import android.graphics.drawable.*;
+import android.os.*;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
-
 public class MainActivity extends Activity {
-    GridLayout grid; EditText search; FrameLayout cc; LinearLayout root;
-    List<ResolveInfo> allApps = new ArrayList<>();
-    PackageManager pm; boolean flashOn=false;
-    String[] dockPkgs={"com.android.dialer","com.google.android.dialer","com.android.mms","com.google.android.apps.messaging","com.android.chrome","com.google.android.apps.chrome","com.android.camera2","com.google.android.GoogleCamera"};
-
-    @Override protected void onCreate(Bundle b){
-        super.onCreate(b);
-        pm=getPackageManager();
-        root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#0A1A3A"));
-        root.setPadding(24,40,24,16);
-
-        // Header iPhone
-        TextView clock=new TextView(this); clock.setText("12:15"); clock.setTextSize(48); clock.setTextColor(Color.WHITE); clock.setTypeface(null,Typeface.BOLD);
-        TextView date=new TextView(this); date.setText("Kamis, 17 Desember"); date.setTextColor(Color.WHITE); date.setTextSize(16);
-        Button ccBtn=new Button(this); ccBtn.setText("⌄ Control Center iPhone"); ccBtn.setTextColor(Color.WHITE); ccBtn.setBackgroundColor(Color.parseColor("#2A3A5A"));
-        ccBtn.setOnClickListener(v->{ cc.setVisibility(cc.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE); });
-
-        // Widget row
+    LinearLayout grid; EditText search; List<ResolveInfo> allApps=new ArrayList<>(); List<ResolveInfo> filtered=new ArrayList<>();
+    int batt=44;
+    @Override protected void onCreate(Bundle b){ super.onCreate(b);
+        // Wallpaper iOS blur biru gelap
+        FrameLayout root=new FrameLayout(this); root.setBackgroundColor(Color.parseColor("#0A0A2E"));
+        ImageView bg=new ImageView(this); bg.setBackgroundColor(Color.parseColor("#1A1A4A")); root.addView(bg, new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout main=new LinearLayout(this); main.setOrientation(LinearLayout.VERTICAL); main.setPadding(24,40,24,0); root.addView(main, new FrameLayout.LayoutParams(-1,-1));
+        // WIDGET ATAS
         LinearLayout widgets=new LinearLayout(this); widgets.setOrientation(LinearLayout.HORIZONTAL);
-        TextView w1=widget("Surabaya\n28° Cerah ☀️"); TextView w2=widget("KALENDER\n17 Des 2026\nTidak ada acara");
-        widgets.addView(w1); widgets.addView(w2);
-
-        // Search
-        search=new EditText(this); search.setHint("🔍 Cari Aplikasi"); search.setTextColor(Color.WHITE); search.setHintTextColor(Color.LTGRAY);
-        search.setBackgroundColor(Color.parseColor("#2A3A5A")); search.setPadding(30,20,30,20);
-        search.addTextChangedListener(new android.text.TextWatcher(){ public void beforeTextChanged(CharSequence s,int a,int c,int d){} public void onTextChanged(CharSequence s,int a,int b,int c){showApps(s.toString());} public void afterTextChanged(android.text.Editable s){} });
-
-        // Grid
-        ScrollView sv=new ScrollView(this); grid=new GridLayout(this); grid.setColumnCount(4);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,0,1f); sv.setLayoutParams(lp); sv.addView(grid);
-
-        // Dock
-        LinearLayout dock=new LinearLayout(this); dock.setOrientation(LinearLayout.HORIZONTAL); dock.setBackgroundColor(Color.parseColor("#FFFFFF33")); dock.setPadding(16,12,16,12);
-        addDock(dock);
-
-        root.addView(clock); root.addView(date); root.addView(ccBtn); root.addView(widgets); root.addView(search); root.addView(sv); root.addView(dock);
-
-        // Control Center Overlay
-        cc=buildControlCenter(); cc.setVisibility(View.GONE);
-        FrameLayout frame=new FrameLayout(this); frame.addView(root); frame.addView(cc);
-        setContentView(frame);
-        loadApps(); showApps("");
+        widgets.addView(makeWidgetCalendar(), new LinearLayout.LayoutParams(0,-2,1f));
+        widgets.addView(makeWidgetBattery(), new LinearLayout.LayoutParams(0,-2,1f));
+        main.addView(widgets);
+        // SEARCH
+        search=new EditText(this); search.setHint("🔍 Search"); search.setTextColor(Color.WHITE); search.setHintTextColor(Color.parseColor("#AAAAAA"));
+        search.setBackground(makeGlass()); search.setPadding(30,20,30,20); search.setTextSize(15);
+        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2); sp.setMargins(0,20,0,10); main.addView(search, sp);
+        search.addTextChangedListener(new android.text.TextWatcher(){ public void beforeTextChanged(CharSequence s,int a,int c,int d){} public void onTextChanged(CharSequence s,int a,int c,int d){ filter(s.toString()); } public void afterTextChanged(android.text.Editable s){} });
+        // GRID APPS
+        ScrollView sv=new ScrollView(this); grid=new LinearLayout(this); grid.setOrientation(LinearLayout.VERTICAL); sv.addView(grid); main.addView(sv, new LinearLayout.LayoutParams(-1,0,1f));
+        // DOCK
+        LinearLayout dock=new LinearLayout(this); dock.setBackground(makeGlass()); dock.setPadding(20,16,20,16); dock.setOrientation(LinearLayout.HORIZONTAL);
+        String[] dockApps={"com.android.chrome","com.google.android.gm","com.whatsapp","com.google.android.dialer"};
+        for(String pkg: dockApps){ dock.addView(makeDockIcon(pkg), new LinearLayout.LayoutParams(0,-2,1f)); }
+        LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(-1,-2); dp.setMargins(0,10,0,20); main.addView(dock, dp);
+        setContentView(root); loadApps();
+        // Baterai asli
+        IntentFilter f=new IntentFilter(Intent.ACTION_BATTERY_CHANGED); Intent bi=registerReceiver(null,f); if(bi!=null){ int l=bi.getIntExtra(BatteryManager.EXTRA_LEVEL,-1); int s=bi.getIntExtra(BatteryManager.EXTRA_SCALE,-1); if(l>0) batt=(l*100)/s; }
     }
-    TextView widget(String t){ TextView tv=new TextView(this); tv.setText(t); tv.setTextColor(Color.WHITE); tv.setBackgroundColor(Color.parseColor("#2A3A5A")); tv.setPadding(30,24,30,24); LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1f); p.setMargins(0,16,12,16); tv.setLayoutParams(p); return tv; }
-    void loadApps(){ Intent i=new Intent(Intent.ACTION_MAIN); i.addCategory(Intent.CATEGORY_LAUNCHER); allApps=pm.queryIntentActivities(i,0); Collections.sort(allApps,(a,c)->a.loadLabel(pm).toString().compareToIgnoreCase(c.loadLabel(pm).toString())); }
-    void showApps(String q){ grid.removeAllViews(); for(ResolveInfo r: allApps){ String name=r.loadLabel(pm).toString(); if(!name.toLowerCase().contains(q.toLowerCase())) continue; grid.addView(appView(r,name)); } }
-    View appView(ResolveInfo r,String name){ LinearLayout v=new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); v.setGravity(Gravity.CENTER); v.setPadding(8,16,8,16); ImageView iv=new ImageView(this); iv.setImageDrawable(r.loadIcon(pm)); iv.setLayoutParams(new LinearLayout.LayoutParams(130,130)); TextView tv=new TextView(this); tv.setText(name); tv.setTextColor(Color.WHITE); tv.setTextSize(11); tv.setGravity(Gravity.CENTER); tv.setMaxLines(1); v.addView(iv); v.addView(tv); v.setOnClickListener(x->{ Intent l=pm.getLaunchIntentForPackage(r.activityInfo.packageName); if(l!=null) startActivity(l); }); GridLayout.LayoutParams p=new GridLayout.LayoutParams(); p.width=0; p.columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f); v.setLayoutParams(p); return v; }
-    void addDock(LinearLayout dock){ for(String pkg: new String[]{"com.google.android.dialer","com.google.android.apps.messaging","com.android.chrome","com.android.camera2"}){ Intent l=pm.getLaunchIntentForPackage(pkg); if(l==null) continue; try{ ImageView iv=new ImageView(this); iv.setImageDrawable(pm.getApplicationIcon(pkg)); LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(0,-2,1f); iv.setLayoutParams(pp); iv.setOnClickListener(v->startActivity(l)); dock.addView(iv); }catch(Exception e){} } }
-    FrameLayout buildControlCenter(){
-        FrameLayout f=new FrameLayout(this); f.setBackgroundColor(Color.parseColor("#CC000000")); f.setPadding(30,60,30,30);
-        LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setBackgroundColor(Color.parseColor("#333333")); box.setPadding(30,30,30,30);
-        TextView t=new TextView(this); t.setText("Control Center"); t.setTextColor(Color.WHITE); t.setTextSize(22); t.setTypeface(null,Typeface.BOLD); box.addView(t);
-        GridLayout g=new GridLayout(this); g.setColumnCount(4);
-        g.addView(ccBtn("WiFi",()->startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS))));
-        g.addView(ccBtn("Bluetooth",()->startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS))));
-        g.addView(ccBtn("Pesawat",()->startActivity(new Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS))));
-        g.addView(ccBtn("Senter",()->toggleFlash()));
-        g.addView(ccBtn("Kecerahan",()->startActivity(new Intent(Settings.ACTION_DISPLAY_SETTINGS))));
-        g.addView(ccBtn("Suara",()->startActivity(new Intent(Settings.ACTION_SOUND_SETTINGS))));
-        g.addView(ccBtn("Tutup",()->f.setVisibility(View.GONE)));
-        box.addView(g); f.addView(box); return f;
+    LinearLayout makeWidgetCalendar(){
+        LinearLayout w=new LinearLayout(this); w.setOrientation(LinearLayout.VERTICAL); w.setBackground(makeGlass()); w.setPadding(24,20,24,20);
+        Calendar c=Calendar.getInstance(); String[] bulan={"JAN","FEB","MAR","APR","MEI","JUN","JUL","AGS","SEP","OKT","NOV","DES"};
+        TextView t1=new TextView(this); t1.setText(bulan[c.get(Calendar.MONTH)]); t1.setTextColor(Color.WHITE); t1.setTextSize(13); w.addView(t1);
+        TextView t2=new TextView(this); t2.setText(String.valueOf(c.get(Calendar.DAY_OF_MONTH))); t2.setTextColor(Color.WHITE); t2.setTextSize(36); t2.setTypeface(null,Typeface.BOLD); w.addView(t2);
+        TextView t3=new TextView(this); t3.setText("Calendar"); t3.setTextColor(Color.WHITE); t3.setTextSize(12); w.addView(t3);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2); p.setMargins(0,0,10,0); w.setLayoutParams(p); return w;
     }
-    Button ccBtn(String txt,Runnable r){ Button b=new Button(this); b.setText(txt); b.setTextColor(Color.WHITE); b.setBackgroundColor(Color.parseColor("#555555")); b.setOnClickListener(v->r.run()); return b; }
-    void toggleFlash(){ try{ CameraManager cm=(CameraManager)getSystemService(CAMERA_SERVICE); String id=cm.getCameraIdList()[0]; flashOn=!flashOn; cm.setTorchMode(id,flashOn); Toast.makeText(this,flashOn?"Senter NYALA":"Senter MATI",Toast.LENGTH_SHORT).show(); }catch(Exception e){ Toast.makeText(this,"Senter tidak didukung",Toast.LENGTH_SHORT).show(); } }
+    LinearLayout makeWidgetBattery(){
+        LinearLayout w=new LinearLayout(this); w.setOrientation(LinearLayout.VERTICAL); w.setBackground(makeGlass()); w.setPadding(24,20,24,20);
+        TextView t1=new TextView(this); t1.setText("🔋 "+batt+"%"); t1.setTextColor(Color.WHITE); t1.setTextSize(28); t1.setTypeface(null,Typeface.BOLD); w.addView(t1);
+        TextView t2=new TextView(this); t2.setText("Batteries"); t2.setTextColor(Color.WHITE); t2.setTextSize(12); w.addView(t2);
+        ProgressBar pb=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal); pb.setProgress(batt); pb.setMax(100); w.addView(pb, new LinearLayout.LayoutParams(-1,-2));
+        return w;
+    }
+    GradientDrawable makeGlass(){ GradientDrawable d=new GradientDrawable(); d.setColor(Color.parseColor("#55FFFFFF")); d.setCornerRadius(32); d.setStroke(1, Color.parseColor("#33FFFFFF")); return d; }
+    void loadApps(){ Intent i=new Intent(Intent.ACTION_MAIN); i.addCategory(Intent.CATEGORY_LAUNCHER); allApps=getPackageManager().queryIntentActivities(i,0); filtered=new ArrayList<>(allApps); showGrid(); }
+    void filter(String q){ filtered.clear(); for(ResolveInfo r: allApps){ if(r.loadLabel(getPackageManager()).toString().toLowerCase().contains(q.toLowerCase())) filtered.add(r); } showGrid(); }
+    void showGrid(){ grid.removeAllViews(); LinearLayout row=null; for(int idx=0; idx<filtered.size(); idx++){ if(idx%4==0){ row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); grid.addView(row); } row.addView(makeAppIcon(filtered.get(idx)), new LinearLayout.LayoutParams(0,-2,1f)); } }
+    View makeAppIcon(ResolveInfo ri){ LinearLayout v=new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); v.setGravity(Gravity.CENTER); v.setPadding(6,6,6,6);
+        ImageView iv=new ImageView(this); Drawable d=ri.loadIcon(getPackageManager()); Bitmap bm=drawableToBitmap(d); iv.setImageBitmap(makeSquircle(bm,180));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(150,150)); v.addView(iv);
+        TextView tv=new TextView(this); tv.setText(ri.loadLabel(getPackageManager())); tv.setTextColor(Color.WHITE); tv.setTextSize(11); tv.setGravity(Gravity.CENTER); v.addView(tv);
+        v.setOnClickListener(x->{ Intent in=new Intent(Intent.ACTION_MAIN); in.setClassName(ri.activityInfo.packageName, ri.activityInfo.name); in.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK); try{ startActivity(in);}catch(Exception e){} });
+        return v;
+    }
+    View makeDockIcon(String pkg){ ImageView iv=new ImageView(this); try{ Drawable d=getPackageManager().getApplicationIcon(pkg); iv.setImageBitmap(makeSquircle(drawableToBitmap(d),180)); }catch(Exception e){ iv.setImageResource(android.R.drawable.sym_def_app_icon); }
+        iv.setLayoutParams(new LinearLayout.LayoutParams(140,140)); iv.setOnClickListener(x->{ try{ startActivity(getPackageManager().getLaunchIntentForPackage(pkg)); }catch(Exception e){} }); return iv;
+    }
+    Bitmap drawableToBitmap(Drawable d){ if(d instanceof BitmapDrawable) return ((BitmapDrawable)d).getBitmap(); Bitmap b=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888); Canvas c=new Canvas(b); d.setBounds(0,0,256,256); d.draw(c); return b; }
+    Bitmap makeSquircle(Bitmap src,int size){ Bitmap out=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888); Canvas c=new Canvas(out); Path path=new Path(); float r=size*0.28f; path.addRoundRect(new RectF(0,0,size,size),r,r,Path.Direction.CW); c.clipPath(path); c.drawBitmap(Bitmap.createScaledBitmap(src,size,size,false),0,0,null); return out; }
 }
